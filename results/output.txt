@@ -1,0 +1,115 @@
+
+====================================================================================================
+0. DATA CHECKS
+====================================================================================================
+Trading days with valid prices: 1614  (2018-01-03 -> 2024-05-29)
+Detected 73 contract rolls. Naive NG1 daily-return std 0.0428; roll-adjusted std 0.0397
+inventory.csv holds WEEKLY NET CHANGES (injection +/withdrawal -), not stock levels.
+First date with every feature available: 2019-07-05 (1231 rows).
+
+====================================================================================================
+1. FEATURE ANALYSIS: information coefficients vs next-5d return
+====================================================================================================
+      group       feature  IC_1d  IC_5d  IC_5d_nonoverlap  t_stat  yr_sign_consistency
+price/curve       carry_z  0.038  0.060             0.062   0.978                0.833
+price/curve        mom_60  0.023  0.040             0.039   0.616                0.333
+price/curve      px_z_252  0.043  0.066             0.077   1.207                0.333
+    weather wx_surprise_z  0.002  0.031             0.010   0.163                0.667
+    storage        surp_z -0.057 -0.069            -0.060  -0.941                0.667
+    storage       surp_8w -0.056 -0.111            -0.113  -1.779                0.833
+positioning        mm_z52  0.002  0.010             0.023   0.365                0.500
+  composite    fund_score  0.035  0.060             0.054   0.849                0.667
+
+|t|>2 on non-overlapping data is the (weak) bar; with 8 features, 1 false positive would not be surprising.
+
+====================================================================================================
+2. STRATEGIES
+====================================================================================================
+A: rule-based composite (signs fixed a priori, nothing fitted)
+C: strategy A blended with 60-day trend (equal risk weights)
+B: walk-forward Ridge on the 7 model features, quarterly refit, 5-day purge
+OOS Spearman IC of Ridge vs fwd 5d return: -0.126 (sign hit-rate 0.451, n=853)
+
+====================================================================================================
+3. RESULTS - out-of-sample 2021-01-01 -> 2024-05-29 (net of 5bp/unit turnover, 20% vol target)
+====================================================================================================
+                       ann_ret  ann_vol  sharpe  max_dd  calmar    hit  turnover_pa  n_days  p_boot
+A: rule composite        0.010    0.074   0.139  -0.121   0.085  0.507        2.906   858.0   0.386
+C: fundamentals+trend    0.029    0.114   0.251  -0.139   0.207  0.513        4.953   858.0   0.308
+B: Ridge WF             -0.094    0.159  -0.591  -0.530  -0.178  0.485        3.813   857.0   0.866
+Buy&hold NG1             0.021    0.209   0.102  -0.671   0.032  0.508        2.108   858.0   0.426
+Short NG1               -0.023    0.209  -0.112  -0.663  -0.035  0.487        2.108   858.0   0.568
+TS momentum 60d          0.052    0.209   0.248  -0.310   0.167  0.502       16.843   858.0   0.325
+
+====================================================================================================
+3b. Strategy A on the full usable sample (nothing fitted, so all of it is out-of-sample)
+====================================================================================================
+                   ann_ret  ann_vol  sharpe  max_dd  calmar    hit  turnover_pa  n_days  p_boot
+A: rule composite    0.010    0.075   0.129  -0.121   0.080  0.498        3.068  1235.0   0.370
+Buy&hold NG1        -0.036    0.211  -0.170  -0.671  -0.053  0.493        2.302  1236.0   0.648
+
+====================================================================================================
+3c. Sharpe by calendar year (OOS)
+====================================================================================================
+      A: rule composite  C: fundamentals+trend  B: Ridge WF  Buy&hold NG1  Short NG1  TS momentum 60d
+Date                                                                                                 
+2021              -0.03                   0.52        -2.27          1.57      -1.59             0.82
+2022               0.93                   0.65        -0.34          0.22      -0.22            -0.56
+2023              -0.70                  -0.31         0.86         -1.48       1.47             0.46
+2024               0.03                   0.01         0.15         -0.29       0.28             0.42
+
+====================================================================================================
+3d. Sharpe by season (OOS): winter = Nov-Mar, summer = Jun-Sep
+====================================================================================================
+                       winter  summer
+A: rule composite        0.20    1.14
+C: fundamentals+trend    0.46    0.84
+B: Ridge WF              0.92   -2.13
+Buy&hold NG1            -1.26    1.57
+Short NG1                1.25   -1.58
+TS momentum 60d          0.18    0.37
+
+====================================================================================================
+4. DATASET ABLATION - does combining datasets help? (Ridge walk-forward, OOS)
+====================================================================================================
+                          IC  sharpe  ann_ret  max_dd
+all 7 features        -0.126  -0.591   -0.094  -0.530
+price/curve only      -0.107  -0.878   -0.164  -0.773
+weather only          -0.140  -0.594   -0.111  -0.650
+storage only          -0.074  -0.251   -0.040  -0.476
+positioning only      -0.122  -0.595   -0.123  -0.716
+all minus price/curve -0.099  -0.424   -0.068  -0.487
+all minus weather     -0.115  -0.615   -0.097  -0.558
+all minus storage     -0.171  -0.863   -0.155  -0.761
+all minus positioning -0.121  -0.472   -0.075  -0.472
+
+====================================================================================================
+5. COST SENSITIVITY (OOS Sharpe)
+====================================================================================================
+  cost  0bp:  A +0.16   Ridge -0.58
+  cost  5bp:  A +0.14   Ridge -0.59
+  cost 10bp:  A +0.12   Ridge -0.60
+  cost 20bp:  A +0.08   Ridge -0.63
+
+====================================================================================================
+6. SIGNAL ATTRIBUTION - which leg of strategy A earns anything? (Sharpe, net)
+====================================================================================================
+             alone_full  alone_oos  p_boot_oos  composite_without_oos
+weather           0.368      0.271       0.304                  0.073
+storage           0.748      0.809       0.062                 -0.076
+positioning      -0.130     -0.209       0.662                  0.343
+curve            -0.340     -0.091       0.564                  0.213
+Caution: picking legs AFTER seeing this table would be in-sample selection, so the composite keeps all four legs.
+(composite with all four legs, OOS: 0.139)
+
+====================================================================================================
+7. ROBUSTNESS - strategy A OOS Sharpe vs smoothing span (is the result a knife-edge?)
+====================================================================================================
+             sharpe  max_dd  turnover_pa
+EMA span 1    0.021  -0.171        5.398
+EMA span 3    0.073  -0.144        3.546
+EMA span 5    0.139  -0.121        2.906
+EMA span 10   0.256  -0.103        2.079
+EMA span 20   0.355  -0.093        1.369
+
+Saved figures to results/figures/ (ic_bar, equity, risk)
